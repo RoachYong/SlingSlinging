@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><AssemblyName>SlingTest</AssemblyName><TargetFramework>netstandard2.1</TargetFramework><LangVersion>latest</LangVersion></PropertyGroup>
+  <ItemDefinitionGroup><Reference><Private>False</Private></Reference></ItemDefinitionGroup>
+  <ItemGroup>
+    <Reference Include="BepInEx"><HintPath>Reference\BepInEx.dll</HintPath></Reference>
+    <Reference Include="Assembly-CSharp"><HintPath>Reference\Assembly-CSharp.dll</HintPath></Reference>
+    <Reference Include="Comfort"><HintPath>Reference\Comfort.dll</HintPath></Reference>
+    <Reference Include="UnityEngine"><HintPath>Reference\UnityEngine.dll</HintPath></Reference>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>Reference\UnityEngine.CoreModule.dll</HintPath></Reference>
+    <Reference Include="Sirenix.Serialization"><HintPath>Reference\Sirenix.Serialization.dll</HintPath></Reference>
+	  <Reference Include="UnityEngine.IMGUIModule">
+		  <HintPath>Reference\UnityEngine.IMGUIModule.dll</HintPath>
+	  </Reference>
+  </ItemGroup>
+</Project>
