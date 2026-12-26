@@ -100,6 +100,7 @@ public class Plugin : BaseUnityPlugin
         }
         _smoothing = Config.Bind("9. Movement", "Smoothing", 0.06f,
             new ConfigDescription("Higher is smoother, but the gun trails more", new AcceptableValueRange<float>(0.01f, 0.25f)));
+        Presets.Setup(Config, Logger);
         Logger.LogInfo("Sling Test loaded");
     }
 
@@ -489,4 +490,6 @@ public class Plugin : BaseUnityPlugin
 internal sealed class ConfigurationManagerAttributes
 {
     public bool? IsAdvanced;
+    public bool? HideDefaultButton;
+    public System.Action<ConfigEntryBase> CustomDrawer;
 }
