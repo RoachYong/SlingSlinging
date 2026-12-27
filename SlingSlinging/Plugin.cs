@@ -42,9 +42,6 @@ namespace SlingSlinging
             Logger.LogInfo("Sling Slinging plugin is loaded!");
         }
 
-        // get the main player item
-        // if it has same name as last frame, stop
-        // log and remember item name
         private void LateUpdate() 
         {
             Player player = Singleton<GameWorld>.Instantiated ? Singleton<GameWorld>.Instance.MainPlayer : null;
@@ -69,66 +66,77 @@ namespace SlingSlinging
 
             if (!holdingSecondary)
             {
-                Remove();
+                Hide();
                 return;
             }
 
             if (_hideAiming.Value && player.ProceduralWeaponAnimation.IsAiming)
             {
-                Remove();
+                Hide();
                 return;
             }
 
-            if (_Copy == null || _copiedItem != primary )
+            if (_Copy == null || _copiedItem != primary)
             {
                 Remove();
                 Create(player, primary);
             }
-            
+            if (_Copy == null) return;
+            _Copy.SetActive(true);
+
             Quaternion facing = Quaternion.Euler(0f, player.Rotation.x, 0f);
             Vector3 offset = new Vector3(_right.Value, _up.Value, _forward.Value);
             _Copy.transform.position = player.PlayerBones.Ribcage.Original.position + facing * offset;
             _Copy.transform.rotation = facing * Quaternion.Euler(_rotX.Value, _rotY.Value, _rotZ.Value);
         }
 
+        private void Hide()
+        {
+            if (_Copy != null) _Copy.SetActive(false);
+            return;
+        }
+
         private void Create(Player player, Item primary)
         {
+            if (!player.PlayerBody.SlotViews.TryGetByKey(EquipmentSlot.FirstPrimaryWeapon, out var view) || view.Model == null)
+                return;
+
             _Copy = new GameObject("SlingedCopy");
 
-            _copiedItem = primary;
-            Logger.LogInfo("Item has been created");
+            MeshRenderer[] parts = view.Model.GetComponentsInChildren<MeshRenderer>();
 
-            if (player.PlayerBody.SlotViews.TryGetByKey(EquipmentSlot.FirstPrimaryWeapon, out var view) && view.Model != null) 
+            int count = 0;
+            foreach (MeshRenderer part in parts)
             {
-                Logger.LogInfo(view.Model.name);
+                if (part.name.EndsWith("LOD1") || part.name.Contains("MuzzleJetCombinedMesh"))
+                    continue;
 
-                MeshRenderer[] parts = view.Model.GetComponentsInChildren<MeshRenderer>();
+                MeshFilter source = part.GetComponent<MeshFilter>();
+                if (source == null) continue;
 
-                foreach (MeshRenderer part in parts)
-                {
-                    
-                    if (part.name.EndsWith("LOD1") || part.name.Contains("MuzzleJetCombinedMesh"))
-                    {
-                        continue;   // jump to the next part
-                    }
+                GameObject piece = new GameObject(part.name);
+                piece.transform.SetParent(_Copy.transform, false);
 
-                    MeshFilter source = part.GetComponent<MeshFilter>();
-                    if (source == null) continue;
-
-                    
-                    GameObject piece = new GameObject(part.name);
-                    piece.transform.SetParent(_Copy.transform, false);
-
-                    
-                    Transform model = view.Model.transform;
-                    piece.transform.localPosition = model.InverseTransformPoint(part.transform.position);
-                    piece.transform.localRotation = Quaternion.Inverse(model.rotation) * part.transform.rotation;
-                    piece.transform.localScale = part.transform.lossyScale;
-                    piece.AddComponent<MeshFilter>().sharedMesh = source.sharedMesh;
-                    piece.AddComponent<MeshRenderer>().sharedMaterials = part.sharedMaterials;
-                }
+                Transform model = view.Model.transform;
+                piece.transform.localPosition = model.InverseTransformPoint(part.transform.position);
+                piece.transform.localRotation = Quaternion.Inverse(model.rotation) * part.transform.rotation;
+                piece.transform.localScale = part.transform.lossyScale;
+                piece.AddComponent<MeshFilter>().sharedMesh = source.sharedMesh;
+                piece.AddComponent<MeshRenderer>().sharedMaterials = part.sharedMaterials;
+                count++;
             }
+
+            if(count == 0)
+            {
+                if (Time.frameCount % 60 == 0) Logger.LogInfo($"Nothing to copy yet, renderers found: {parts.Length}");
+                Remove();
+                return;
+            }
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          
+            _copiedItem = primary;
+            Logger.LogInfo($"{view.Model.name}: {count} pieces");
         }
+
         private void Remove()
         {
             if (_Copy != null) Destroy(_Copy);
