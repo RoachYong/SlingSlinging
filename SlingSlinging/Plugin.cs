@@ -3,7 +3,6 @@ using BepInEx.Configuration;
 using Comfort.Common;
 using EFT;
 using EFT.InventoryLogic;
-using System;
 using UnityEngine;
 
 
@@ -16,7 +15,7 @@ namespace SlingSlinging
     [BepInPlugin("com.roachyong.slingslinging", "Sling Slinging", "0.1.0")]
     public class Plugin : BaseUnityPlugin
     {
-        private ConfigEntry<bool> _enable;
+        private ConfigEntry<bool> _enable, _hideAiming;
         private GameObject _Copy;
         private Item _copiedItem;
 
@@ -27,17 +26,18 @@ namespace SlingSlinging
         private void Awake()
         {
             _enable = Config.Bind("General", "Enable", true, "Enable Sling Slinging");
+            _hideAiming = Config.Bind("General", "Hide while aiming", false, "Hide the slung weapon while you aim down sights");
             _right = Config.Bind("1. Weapon Position", "Right", 0f, 
                 new ConfigDescription("", new AcceptableValueRange<float>(-1f, 1f)));
             _up = Config.Bind("1. Weapon Position", "Up", 0f, 
                 new ConfigDescription("", new AcceptableValueRange<float>(-1f, 1f)));
             _forward = Config.Bind("1. Weapon Position", "Forward", 0f,  
                 new ConfigDescription("", new AcceptableValueRange<float>(-1f, 1f)));
-            _rotX = Config.Bind("2. Weapon Rotation", "X", 0f, 
+            _rotX = Config.Bind("2. Weapon Rotation", "X-Rotation", 0f, 
                 new ConfigDescription("", new AcceptableValueRange<float>(-180f, 180f)));
-            _rotY = Config.Bind("2. Weapon Rotation", "Y", 0f, 
+            _rotY = Config.Bind("2. Weapon Rotation", "Y-Rotation", 0f, 
                 new ConfigDescription("", new AcceptableValueRange<float>(-180f, 180f)));
-            _rotZ = Config.Bind("2. Weapon Rotation", "Z", 0f, 
+            _rotZ = Config.Bind("2. Weapon Rotation", "Z-Rotation", 0f, 
                 new ConfigDescription("", new AcceptableValueRange<float>(-180f, 180f)));
             Logger.LogInfo("Sling Slinging plugin is loaded!");
         }
@@ -60,6 +60,7 @@ namespace SlingSlinging
             bool holdingSecondary = held != null &&
             (held == equipment.GetSlot(EquipmentSlot.Holster).ContainedItem || held == equipment.GetSlot(EquipmentSlot.SecondPrimaryWeapon).ContainedItem);
             
+            
             if (primary == null)
             {
                 Remove();
@@ -67,6 +68,12 @@ namespace SlingSlinging
             }
 
             if (!holdingSecondary)
+            {
+                Remove();
+                return;
+            }
+
+            if (_hideAiming.Value && player.ProceduralWeaponAnimation.IsAiming)
             {
                 Remove();
                 return;
@@ -81,17 +88,12 @@ namespace SlingSlinging
             Quaternion facing = Quaternion.Euler(0f, player.Rotation.x, 0f);
             Vector3 offset = new Vector3(_right.Value, _up.Value, _forward.Value);
             _Copy.transform.position = player.PlayerBones.Ribcage.Original.position + facing * offset;
-            _Copy.transform.rotation = facing;
             _Copy.transform.rotation = facing * Quaternion.Euler(_rotX.Value, _rotY.Value, _rotZ.Value);
-
-
-
-
         }
 
         private void Create(Player player, Item primary)
         {
-            _Copy = new GameObject("stock_ak74_izhmash_ak74_std_wood_LOD0");
+            _Copy = new GameObject("SlingedCopy");
 
             _copiedItem = primary;
             Logger.LogInfo("Item has been created");
@@ -105,7 +107,7 @@ namespace SlingSlinging
                 foreach (MeshRenderer part in parts)
                 {
                     
-                    if (part.name.EndsWith("LOD1") || part.name.Contains("jet"))
+                    if (part.name.EndsWith("LOD1") || part.name.Contains("MuzzleJetCombinedMesh"))
                     {
                         continue;   // jump to the next part
                     }
@@ -124,10 +126,6 @@ namespace SlingSlinging
                     piece.transform.localScale = part.transform.lossyScale;
                     piece.AddComponent<MeshFilter>().sharedMesh = source.sharedMesh;
                     piece.AddComponent<MeshRenderer>().sharedMaterials = part.sharedMaterials;
-                    
-
-                    
-                    Logger.LogInfo(part.name);
                 }
             }
         }
