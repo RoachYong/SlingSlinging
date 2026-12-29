@@ -101,8 +101,12 @@ namespace SlingSlinging
             Vector3 offset = new Vector3(_right.Value, _up.Value, _forward.Value);
 
             float crouch = 1f - player.MovementContext.PoseLevel;   // 0 standing, 1 crouched
-            if (Time.frameCount % 120 == 0)
-            offset += new Vector3(_crouchRight.Value, _crouchUp.Value, _crouchForward.Value) * crouch; // crouch values * crouch level
+            
+            offset += new Vector3(
+                _crouchRight.Value, 
+                _crouchUp.Value, 
+                _crouchForward.Value) 
+                * crouch; // crouch values * crouch level
             Vector3 feet = player.Transform.Original.position;
             // where the gun wnats to be, from your body's point of view
             Vector3 target = Quaternion.Inverse(facing) * (player.PlayerBones.Ribcage.Original.position - feet) + offset;
