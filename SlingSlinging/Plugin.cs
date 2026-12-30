@@ -6,13 +6,11 @@ using EFT.InventoryLogic;
 using UnityEngine;
 
 
-// Fix attachment bug where it wouldnt update in raid if new attachements are equipped or removed
-// Weapon Sway
 // more stable positioning within your thorax 
 
 namespace SlingSlinging
 {
-    [BepInPlugin("com.roachyong.slingslinging", "Sling Slinging", "0.3.0")]
+    [BepInPlugin("com.roachyong.slingslinging", "Sling Slinging", "0.3.5")]
     public class Plugin : BaseUnityPlugin
     {
         private ConfigEntry<bool> _enable, _hideAiming;
@@ -23,6 +21,8 @@ namespace SlingSlinging
         private ConfigEntry<float> _maxDistance;
         private ConfigEntry<float> _smoothTime;
         private float _crouchAmount, _crouchSpeed;
+        private int _signature;
+        private float _nextCheck;
 
         // slider values
         private ConfigEntry<float> _right, _up, _forward;
@@ -105,11 +105,25 @@ namespace SlingSlinging
                 return;
             }
 
-            if (Camera.main != null && Camera.main.transform.forward.y > 0.5f)
+            if (player.MouseLookControl || Camera.main != null && Camera.main.transform.forward.y > 0.5f)
             {
-                Hide();
-                return;
+                bool crouched = player.MovementContext.PoseLevel < 0.5f;
+
+                if ((player.MouseLookControl && crouched) ||
+                    (Camera.main != null && Camera.main.transform.forward.y > 0.5f))
+                {
+                    Hide();
+                    return;
+                }
             }
+
+            if (_Copy != null && Time.time >= _nextCheck)
+{
+    _nextCheck = Time.time + 0.5f;
+    if (player.PlayerBody.SlotViews.TryGetByKey(EquipmentSlot.FirstPrimaryWeapon, out var view)
+        && view.Model != null && ModelSignature(view.Model) != _signature)
+        Remove();
+}
 
             if (_Copy == null || _copiedItem != primary)
             {
@@ -162,12 +176,6 @@ namespace SlingSlinging
             _Copy.transform.rotation = facing * Quaternion.Euler(0f, 0f, bounce * 100f) * Quaternion.Euler(_rotX.Value, _rotY.Value, _rotZ.Value);
         }
 
-        private void Hide()
-        {
-            if (_Copy != null) _Copy.SetActive(false);
-            _settled = false;
-        }
-
         private void Create(Player player, Item primary)
         {
             if (!player.PlayerBody.SlotViews.TryGetByKey(EquipmentSlot.FirstPrimaryWeapon, out var view) || view.Model == null)
@@ -198,15 +206,30 @@ namespace SlingSlinging
                 count++;
             }
 
-            if(count == 0)
+            if (count == 0)
             {
                 if (Time.frameCount % 60 == 0) Logger.LogInfo($"Nothing to copy yet, renderers found: {parts.Length}");
                 Remove();
                 return;
             }
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          
+
             _copiedItem = primary;
+            _signature = ModelSignature(view.Model);
             Logger.LogInfo($"{view.Model.name}: {count} pieces");
+        }
+
+        private void Hide()
+        {
+            if (_Copy != null) _Copy.SetActive(false);
+            _settled = false;
+        }
+
+        private int ModelSignature(GameObject model)
+        {
+            int hash = 17;
+            foreach (MeshFilter filter in model.GetComponentsInChildren<MeshFilter>())
+                if (filter.sharedMesh != null) hash = hash * 31 + filter.sharedMesh.GetInstanceID();
+            return hash;
         }
 
         private void Remove()
