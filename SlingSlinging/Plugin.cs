@@ -6,11 +6,14 @@ using EFT.InventoryLogic;
 using UnityEngine;
 
 
-// more stable positioning within your thorax 
+// Bounce sway when sprinting and turning sharply
+// Smoothly follow the player's chest position
+// physics-based sway
+
 
 namespace SlingSlinging
 {
-    [BepInPlugin("com.roachyong.slingslinging", "Sling Slinging", "0.3.5")]
+    [BepInPlugin("com.roachyong.slingslinging", "Sling Slinging", "0.7.0")]
     public class Plugin : BaseUnityPlugin
     {
         private ConfigEntry<bool> _enable, _hideAiming;
@@ -23,6 +26,10 @@ namespace SlingSlinging
         private float _crouchAmount, _crouchSpeed;
         private int _signature;
         private float _nextCheck;
+        private GameObject _gunStrap;
+        private LineRenderer _strap;
+        private Transform _rearAttachment, _frontAttachment, _handguardAttachment;
+        private ConfigEntry<float> _slingSag;
 
         // slider values
         private ConfigEntry<float> _right, _up, _forward;
@@ -30,6 +37,12 @@ namespace SlingSlinging
         private ConfigEntry<float> _rotX, _rotY, _rotZ;
         // crouch values
         private ConfigEntry<float> _crouchRight, _crouchUp, _crouchForward;
+        // Shoulder Values
+        private ConfigEntry<float> _shoulderRight, _shoulderUp, _shoulderForward;
+        // Sling Values
+        private ConfigEntry<float> _stockRight, _stockUp, _stockForward;
+        // Front Values
+        private ConfigEntry<float> _barrelRight, _barrelUp, _barrelForward;
         private void Awake()
         {
             // toggleable options
@@ -57,17 +70,57 @@ namespace SlingSlinging
                 new ConfigDescription("",new AcceptableValueRange<float>(0.01f, 0.5f)));
             _maxDistance = Config.Bind("3. Weapon Smoothing", "Maximum Drift", 0.2f,
                 new ConfigDescription("", new AcceptableValueRange<float>(0f, 0.3f)));
+
+            // Sling Positioning
+            _stockRight = Config.Bind("4. Sling Position", "Sling Right", 0f, 
+                new ConfigDescription("", new AcceptableValueRange<float>(-1f, 1f), 
+                new ConfigurationManagerAttributes { IsAdvanced = true }));
+            _stockUp = Config.Bind("4. Sling Position", "Sling Up", 0f,
+                new ConfigDescription("", new AcceptableValueRange<float>(-1f, 1f),
+                    new ConfigurationManagerAttributes { IsAdvanced = true }));
+            _stockForward = Config.Bind("4. Sling Position", "Sling Forward", 0f,
+                new ConfigDescription("", new AcceptableValueRange<float>(-1f, 1f),
+                    new ConfigurationManagerAttributes { IsAdvanced = true }));
             
+            // Shoulder Positioning
+            _shoulderRight = Config.Bind("4. Sling Position", "Shoulder Right", 0f,
+                new ConfigDescription("", new AcceptableValueRange<float>(-1f, 1f),
+                    new ConfigurationManagerAttributes { IsAdvanced = true }));
+            _shoulderUp = Config.Bind("4. Sling Position", "Shoulder Up", 0f,
+                new ConfigDescription("", new AcceptableValueRange<float>(-1f, 1f),
+                    new ConfigurationManagerAttributes { IsAdvanced = true }));
+            _shoulderForward = Config.Bind("4. Sling Position", "Shoulder Forward", 0f,
+                new ConfigDescription("", new AcceptableValueRange<float>(-1f, 1f),
+                    new ConfigurationManagerAttributes { IsAdvanced = true }));
+
+            // Front Positioning
+            _barrelRight = Config.Bind("4. Sling Position", "Front Right", 0f, 
+                new ConfigDescription("", new AcceptableValueRange<float>(-1f, 1f),
+                    new ConfigurationManagerAttributes { IsAdvanced = true }));
+            _barrelUp = Config.Bind("4. Sling Position", "Front Up", 0f, 
+                new ConfigDescription("", new AcceptableValueRange<float>(-1f, 1f),
+                    new ConfigurationManagerAttributes { IsAdvanced = true }));
+            _barrelForward = Config.Bind("4. Sling Position", "Front Forward", 0f, 
+                new ConfigDescription("", new AcceptableValueRange<float>(-1f, 1f),
+                    new ConfigurationManagerAttributes { IsAdvanced = true }));
+            // Sling sagging
+            _slingSag = Config.Bind("4. Sling Position", "Sling Sag", 0.02f,
+                new ConfigDescription("", new AcceptableValueRange<float>(0f, 0.1f),
+                    new ConfigurationManagerAttributes { IsAdvanced = true }));
+
             // Rotation Axis Sliders
-            _rotX = Config.Bind("4. Weapon Rotation", "X-Rotation", 35.0f, 
+            _rotX = Config.Bind("5. Weapon Rotation", "X-Rotation", 35.0f, 
                 new ConfigDescription("", new AcceptableValueRange<float>(-180f, 180f), 
                     new ConfigurationManagerAttributes { IsAdvanced = true }));
-            _rotY = Config.Bind("4. Weapon Rotation", "Y-Rotation", -90.0f, 
+            _rotY = Config.Bind("5. Weapon Rotation", "Y-Rotation", -90.0f, 
                 new ConfigDescription("", new AcceptableValueRange<float>(-180f, 180f), 
                     new ConfigurationManagerAttributes { IsAdvanced = true }));
-            _rotZ = Config.Bind("4. Weapon Rotation", "Z-Rotation", 0f, 
+            _rotZ = Config.Bind("5. Weapon Rotation", "Z-Rotation", 0f, 
                 new ConfigDescription("", new AcceptableValueRange<float>(-180f, 180f), 
                     new ConfigurationManagerAttributes { IsAdvanced = true }));
+            
+            
+            // Log that the plugin is loaded
             Logger.LogInfo("Sling Slinging plugin is loaded!");
         }
 
@@ -105,10 +158,9 @@ namespace SlingSlinging
                 return;
             }
 
+            bool crouched = player.MovementContext.PoseLevel < 0.5f;
             if (player.MouseLookControl || Camera.main != null && Camera.main.transform.forward.y > 0.5f)
             {
-                bool crouched = player.MovementContext.PoseLevel < 0.5f;
-
                 if ((player.MouseLookControl && crouched) ||
                     (Camera.main != null && Camera.main.transform.forward.y > 0.5f))
                 {
@@ -119,10 +171,10 @@ namespace SlingSlinging
 
             if (_Copy != null && Time.time >= _nextCheck)
 {
-    _nextCheck = Time.time + 0.5f;
-    if (player.PlayerBody.SlotViews.TryGetByKey(EquipmentSlot.FirstPrimaryWeapon, out var view)
-        && view.Model != null && ModelSignature(view.Model) != _signature)
-        Remove();
+                _nextCheck = Time.time + 0.5f;
+            if (player.PlayerBody.SlotViews.TryGetByKey(EquipmentSlot.FirstPrimaryWeapon, out var view)
+                && view.Model != null && ModelSignature(view.Model) != _signature)
+                Remove();
 }
 
             if (_Copy == null || _copiedItem != primary)
@@ -134,21 +186,28 @@ namespace SlingSlinging
             _Copy.SetActive(true);
 
             Quaternion facing = Quaternion.Euler(0f, player.Rotation.x, 0f);
-            Vector3 offset = new Vector3(_right.Value, _up.Value, _forward.Value);
+            
+            // Standing Offset
+            Vector3 offset = new Vector3(
+                _right.Value, 
+                _up.Value, 
+                _forward.Value);
 
             float crouch = 1f - player.MovementContext.PoseLevel;   // 0 standing, 1 crouched
             if (!_settled) _crouchAmount = crouch; // start with no sliding
             _crouchAmount = Mathf.SmoothDamp(_crouchAmount, crouch, ref _crouchSpeed, 0.2f);
             
+            // Crouch Offset
             offset += new Vector3(
                 _crouchRight.Value, 
                 _crouchUp.Value, 
                 _crouchForward.Value) 
                 * _crouchAmount; // crouch values * crouch level
+            
             Vector3 velocity = player.Velocity; // player velocity
             float speed = new Vector2(velocity.x, velocity.z).magnitude; // movement speed calculation
             float sway = Mathf.Sin(Time.time * 5f) * Mathf.Min(speed, 3f);
-            float swayStrength = 0.01f;
+            float swayStrength = 0.03f;
 
             Vector3 feet = player.Transform.Original.position;
             // where the gun wnats to be, from your body's point of view
@@ -174,6 +233,28 @@ namespace SlingSlinging
 
             _Copy.transform.position = feet + facing * _smoothed + Vector3.up * bounce;
             _Copy.transform.rotation = facing * Quaternion.Euler(0f, 0f, bounce * 100f) * Quaternion.Euler(_rotX.Value, _rotY.Value, _rotZ.Value);
+
+            // Sling Positioning
+            Vector3 shoulder = player.PlayerBones.Ribcage.Original.position + facing * new Vector3(_shoulderRight.Value, _shoulderUp.Value, _shoulderForward.Value); //Right, up, forward
+            Vector3 stockNudge = _Copy.transform.TransformDirection(
+                new Vector3(_stockRight.Value, _stockUp.Value, _stockForward.Value));
+            Vector3 barrelNudge = _Copy.transform.TransformDirection(
+                new Vector3(_barrelRight.Value, _barrelUp.Value, _barrelForward.Value));
+
+            Vector3 rear = _rearAttachment != null ? _rearAttachment.position : _Copy.transform.position;
+            Vector3 front;
+            if (_frontAttachment != null)
+                front = _frontAttachment.position;
+            else if (_handguardAttachment != null)
+                front = _handguardAttachment.position;
+            else
+                front = _Copy.transform.position;
+
+
+            Vector3 stockAttachment = rear + stockNudge;
+            Vector3 barrelAttachment = front + barrelNudge;
+            DrawStrapHalf(stockAttachment, shoulder, 0);
+            DrawStrapHalf(shoulder, barrelAttachment, 5);
         }
 
         private void Create(Player player, Item primary)
@@ -190,7 +271,7 @@ namespace SlingSlinging
             {
                 if (part.name.EndsWith("LOD1") || part.name.Contains("MuzzleJetCombinedMesh"))
                     continue;
-
+                
                 MeshFilter source = part.GetComponent<MeshFilter>();
                 if (source == null) continue;
 
@@ -203,6 +284,12 @@ namespace SlingSlinging
                 piece.transform.localScale = part.transform.lossyScale;
                 piece.AddComponent<MeshFilter>().sharedMesh = source.sharedMesh;
                 piece.AddComponent<MeshRenderer>().sharedMaterials = part.sharedMaterials;
+                
+                if (part.name.StartsWith("stock")) _rearAttachment = AddMarker(piece, source.sharedMesh);
+
+                if (part.name.StartsWith("gas")) _frontAttachment = AddMarker(piece, source.sharedMesh);
+
+                if (part.name.StartsWith("handguard")) _handguardAttachment = AddMarker(piece, source.sharedMesh);
                 count++;
             }
 
@@ -212,12 +299,47 @@ namespace SlingSlinging
                 Remove();
                 return;
             }
-
+            
+            CreateStrap();
+            
             _copiedItem = primary;
             _signature = ModelSignature(view.Model);
             Logger.LogInfo($"{view.Model.name}: {count} pieces");
         }
 
+        private Transform AddMarker(GameObject piece, Mesh mesh)
+        {
+            Transform marker = new GameObject("StrapPoint").transform;
+            marker.SetParent(piece.transform, false);
+            marker.localPosition = mesh.bounds.center; // Middle
+            return marker;
+        }
+
+        private void CreateStrap()
+        {
+            _gunStrap = new GameObject("GunStrap");
+            _gunStrap.transform.SetParent(_Copy.transform, false);
+            _strap = _gunStrap.AddComponent<LineRenderer>();
+            _strap.positionCount = 11;
+            _strap.startWidth = 0.01f;
+            _strap.endWidth = 0.01f;
+            _strap.useWorldSpace = true;
+
+            var firstMaterial = _Copy.transform.GetChild(0).GetComponent<MeshRenderer>().sharedMaterial;
+            _strap.material = firstMaterial;
+        }
+
+        private void DrawStrapHalf(Vector3 from, Vector3 to, int firstIndex)
+        {
+            for (int i = 0; i <= 5; i++)
+            {
+                float t = i / 5f;
+                Vector3 point = Vector3.Lerp(from, to, t);
+                point += Vector3.down * Mathf.Sin(t * Mathf.PI) * _slingSag.Value; // Add a curve to the strap
+                _strap.SetPosition(firstIndex + i, point);
+            }
+        }
+        
         private void Hide()
         {
             if (_Copy != null) _Copy.SetActive(false);
@@ -238,6 +360,9 @@ namespace SlingSlinging
             _Copy = null;
             _copiedItem = null;
             _settled = false;
+            _frontAttachment = null;
+            _rearAttachment = null;
+            _handguardAttachment = null;
         }
     }
 }
