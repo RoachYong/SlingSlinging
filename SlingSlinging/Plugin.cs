@@ -8,12 +8,12 @@ using UnityEngine;
 
 // Bounce sway when sprinting and turning sharply
 // Smoothly follow the player's chest position
-// physics-based sway
+// Audio Effects: Add a subtle sound effect when the weapon swings or hits the player's body, enhancing immersion.
 
 
 namespace SlingSlinging
 {
-    [BepInPlugin("com.roachyong.slingslinging", "Sling Slinging", "0.7.0")]
+    [BepInPlugin("com.roachyong.slingslinging", "Sling Slinging", "0.7.2")]
     public class Plugin : BaseUnityPlugin
     {
         private ConfigEntry<bool> _enable, _hideAiming;
@@ -26,10 +26,15 @@ namespace SlingSlinging
         private float _crouchAmount, _crouchSpeed;
         private int _signature;
         private float _nextCheck;
+        // Weapon Strap
         private GameObject _gunStrap;
         private LineRenderer _strap;
         private Transform _rearAttachment, _frontAttachment, _handguardAttachment;
         private ConfigEntry<float> _slingSag;
+        // Weapon Swing
+        private float _lastYaw, _turnSwing, _turnVelocity;
+        // Weapon Sway
+        ConfigEntry<float> _swayStrength;
 
         // slider values
         private ConfigEntry<float> _right, _up, _forward;
@@ -70,6 +75,10 @@ namespace SlingSlinging
                 new ConfigDescription("",new AcceptableValueRange<float>(0.01f, 0.5f)));
             _maxDistance = Config.Bind("3. Weapon Smoothing", "Maximum Drift", 0.2f,
                 new ConfigDescription("", new AcceptableValueRange<float>(0f, 0.3f)));
+
+            // Sway Strength
+            _swayStrength = Config.Bind("3. Weapon Smoothing", "Sway Strength", 0f,
+                new ConfigDescription("", new AcceptableValueRange<float>(0f, 0.1f)));
 
             // Sling Positioning
             _stockRight = Config.Bind("4. Sling Position", "Sling Right", 0f, 
@@ -207,7 +216,6 @@ namespace SlingSlinging
             Vector3 velocity = player.Velocity; // player velocity
             float speed = new Vector2(velocity.x, velocity.z).magnitude; // movement speed calculation
             float sway = Mathf.Sin(Time.time * 5f) * Mathf.Min(speed, 3f);
-            float swayStrength = 0.03f;
 
             Vector3 feet = player.Transform.Original.position;
             // where the gun wnats to be, from your body's point of view
@@ -218,7 +226,22 @@ namespace SlingSlinging
                 _smoothed = target;
                 _velocity = Vector3.zero;
                 _settled = true;
+                _lastYaw = player.Rotation.x;
+                _turnSwing = _turnVelocity = 0f;
             }
+
+            float yaw = player.Rotation.x;
+            float turnRate = 0f;
+            if (Time.deltaTime > 0f)
+                turnRate = Mathf.DeltaAngle(_lastYaw, yaw) / Time.deltaTime;
+            _lastYaw = yaw;
+
+            float wanted = Mathf.Clamp(-turnRate * 0.05f, -8f, 8f);
+            float dt = Mathf.Min(Time.deltaTime, 0.03f);
+
+            _turnVelocity += (wanted - _turnSwing) * 120f * dt; // pulling
+            _turnVelocity *= Mathf.Exp(-9f * dt); // damping
+            _turnSwing += _turnVelocity * dt;
 
             // Follow the chest
             _smoothed = Vector3.SmoothDamp(_smoothed, target, ref _velocity, _smoothTime.Value);
@@ -229,10 +252,10 @@ namespace SlingSlinging
                 _smoothed = target + Vector3.ClampMagnitude(difference, _maxDistance.Value);
                 _velocity = Vector3.zero;
             }
-            float bounce = sway * swayStrength;
+            float bounce = sway * _swayStrength.Value;
 
-            _Copy.transform.position = feet + facing * _smoothed + Vector3.up * bounce;
-            _Copy.transform.rotation = facing * Quaternion.Euler(0f, 0f, bounce * 100f) * Quaternion.Euler(_rotX.Value, _rotY.Value, _rotZ.Value);
+            _Copy.transform.position = feet + facing * _smoothed + Vector3.up * bounce + facing * Vector3.right * (_turnSwing * 0.005f);
+            _Copy.transform.rotation = facing * Quaternion.Euler(0f, _turnSwing, bounce * 100f) * Quaternion.Euler(_rotX.Value, _rotY.Value, _rotZ.Value);
 
             // Sling Positioning
             Vector3 shoulder = player.PlayerBones.Ribcage.Original.position + facing * new Vector3(_shoulderRight.Value, _shoulderUp.Value, _shoulderForward.Value); //Right, up, forward
